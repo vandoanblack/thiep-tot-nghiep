@@ -619,94 +619,44 @@ if (!reduce && matchMedia('(hover:hover)').matches){
   arch.addEventListener('pointerleave', () => arch.style.transform = '');
 }
 
-/* ---------- Music: "Pomp and Circumstance" trio theme (Elgar, public domain), synthesized live ---------- */
-let ctx = null, master = null, dry = null, verb = null, playing = false;
-const BEAT = 0.72, T = 2/3;
-const N = {d:72, r:74, m:76, f:77, s:79, l:81, t:83, D:84, R:86, M:88};
-const MEL = [
-  ['m',2],['r',T],['d',T],['r',T], ['m',1],['l',1],['s',2],
-  ['s',2],['f',T],['m',T],['f',T], ['s',1],['D',1],['t',2],
-  ['l',2],['s',T],['f',T],['s',T], ['l',1],['R',1],['D',2],
-  ['t',2],['l',T],['s',T],['l',T], ['t',1],['M',1],['R',2],
-  ['D',1.5],['t',.5],['l',1],['s',1], ['f',1],['m',1],['r',2], ['d',4]
-];
-const C=[48,55,60,64], F=[41,53,57,60], G=[43,55,59,62], G7=[43,53,59,62], Am=[45,52,57,60], Dm=[50,53,57,62], Em=[40,55,59,64];
-const CH = [[0,4,C],[4,2,F],[6,2,C],[8,4,G7],[12,2,C],[14,2,G],[16,4,F],[20,2,Dm],[22,2,C],[24,4,G],[28,2,Em],[30,2,G],[32,2,Am],[34,2,Em],[36,2,F],[38,2,G],[40,4,C]];
-const LOOP_BEATS = 45;
+/* ---------- Music: "Pomp and Circumstance" trio theme (Elgar, public domain), pre-rendered to music.wav ----------
+   Played through an <audio> element: on phones this keeps playing even when the iPhone ring/silent switch is on,
+   and it starts reliably from the "Mở thiệp" tap. */
+let playing = false, fxCtx = null;
 const hz = m => 440*Math.pow(2,(m-69)/12);
-
-function initAudio(){
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
-  master = ctx.createGain(); master.gain.value = 0;
-  const comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
-  const len = ctx.sampleRate*2.8, buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c=0;c<2;c++){ const d = buf.getChannelData(c); for (let i=0;i<len;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/len, 2.6); }
-  verb = ctx.createConvolver(); verb.buffer = buf;
-  const wet = ctx.createGain(); wet.gain.value = .42; verb.connect(wet); wet.connect(master);
-  dry = ctx.createGain(); dry.gain.value = .75; dry.connect(master);
-}
-const out = n => { n.connect(dry); n.connect(verb); };
-function lead(m, at, dur){
-  const g = ctx.createGain(), f = hz(m);
-  const o1 = ctx.createOscillator(); o1.type='triangle'; o1.frequency.value = f;
-  const o2 = ctx.createOscillator(); o2.type='sine'; o2.frequency.value = f*2;
-  const g2 = ctx.createGain(); g2.gain.value = .18;
-  const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 5.2; lg.gain.value = f*.004;
-  lfo.connect(lg); lg.connect(o1.frequency); o1.connect(g); o2.connect(g2); g2.connect(g);
-  const end = at + dur*.98;
-  g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(.22, at+.05);
-  g.gain.exponentialRampToValueAtTime(.15, at+Math.min(.4,dur*.6));
-  g.gain.setValueAtTime(.15, end-.06); g.gain.exponentialRampToValueAtTime(.001, end+.35);
-  out(g); for (const o of [o1,o2,lfo]){ o.start(at); o.stop(end+.4); }
-}
-function pad(notes, at, dur){
-  notes.forEach((m,i) => {
-    const o = ctx.createOscillator(), fl = ctx.createBiquadFilter(), g = ctx.createGain();
-    o.type = i===0 ? 'sine' : 'sawtooth'; o.frequency.value = hz(m); o.detune.value = rnd(-6,6);
-    fl.type='lowpass'; fl.frequency.value = 900;
-    const v = i===0 ? .2 : .035;
-    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at+.25);
-    g.gain.setValueAtTime(v, at+dur-.15); g.gain.linearRampToValueAtTime(0, at+dur+.3);
-    o.connect(fl); fl.connect(g); out(g); o.start(at); o.stop(at+dur+.35);
-  });
-}
-function bell(m, at, v=.08){
-  const o = ctx.createOscillator(), g = ctx.createGain();
+const music = new Audio('music.wav');
+music.loop = true; music.preload = 'auto'; music.setAttribute('playsinline', ''); music.setAttribute('webkit-playsinline', '');
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch(e){}
+function bell(m, at, v){
+  const o = fxCtx.createOscillator(), g = fxCtx.createGain();
   o.type='sine'; o.frequency.value = hz(m);
   g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at+.01); g.gain.exponentialRampToValueAtTime(.0008, at+1.6);
-  o.connect(g); out(g); o.start(at); o.stop(at+1.7);
+  o.connect(g); g.connect(fxCtx.destination); o.start(at); o.stop(at+1.7);
 }
-function scheduleLoop(start){
-  let b = 0;
-  for (const [n, len] of MEL){ lead(N[n], start + b*BEAT, len*BEAT); b += len; }
-  for (const [sb, len, notes] of CH) pad(notes, start + sb*BEAT, len*BEAT);
-  for (let k=0;k<LOOP_BEATS-1;k+=4) bell(96 + [0,4,7,4][(k/4)%4], start + k*BEAT + .02, .06);
-  const next = start + LOOP_BEATS*BEAT;
-  setTimeout(() => scheduleLoop(next), Math.max(0, (next - ctx.currentTime - 1.5)*1000));
-}
-const chime = () => { if (ctx && playing){ const n = ctx.currentTime; bell(91,n,.1); bell(96,n+.1,.1); bell(100,n+.2,.1); bell(103,n+.3,.1); } };
-function startMusic(){
+function chime(){
+  if (!playing) return;
   try{
-    if (!ctx){ initAudio(); scheduleLoop(ctx.currentTime + .4); }
-    ctx.resume();
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
-    master.gain.linearRampToValueAtTime(.9, ctx.currentTime + 1.2);
-    playing = true;
-  }catch(e){ playing = false; }
-  setMusicUI();
+    if (!fxCtx) fxCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (fxCtx.state !== 'running') fxCtx.resume();
+    const n = fxCtx.currentTime + .02; [91,96,100,103].forEach((m,i) => bell(m, n + i*.1, .07));
+  }catch(e){}
 }
-function stopMusic(){
-  if (!ctx) return;
-  master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
-  master.gain.linearRampToValueAtTime(0, ctx.currentTime + .4);
-  setTimeout(() => { if (!playing) ctx.suspend(); }, 450);
-  playing = false; setMusicUI();
+function startMusic(){
+  playing = true; setMusicUI();
+  try{ if (!fxCtx) fxCtx = new (window.AudioContext || window.webkitAudioContext)(); fxCtx.resume(); }catch(e){}
+  const p = music.play();
+  if (p && p.catch) p.catch(() => { playing = false; setMusicUI(); });
 }
+function stopMusic(){ music.pause(); playing = false; setMusicUI(); }
+music.addEventListener('playing', () => { playing = true; setMusicUI(); });
 const mBtn = $('music');
 function setMusicUI(){ mBtn.classList.toggle('on', playing); mBtn.setAttribute('aria-label', playing ? 'Tắt nhạc' : 'Bật nhạc'); }
 mBtn.addEventListener('click', () => playing ? stopMusic() : startMusic());
-document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else if (playing) ctx.resume(); });
+let pausedByHide = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ if (playing){ music.pause(); pausedByHide = true; } }
+  else if (pausedByHide){ pausedByHide = false; music.play().catch(() => { playing = false; setMusicUI(); }); }
+});
 
 /* ---------- open sequence ---------- */
 const intro = $('intro');
