@@ -260,6 +260,22 @@ body.pre .card{opacity:0;transform:translateY(60px) scale(.96)}
 body.pre .card > :is(header,section,footer){opacity:0;transform:translateY(24px)}
 .card > :nth-child(n){transition-delay:calc(var(--i,0) * .14s + .3s)}
 
+
+/* in-app browser (Zalo, Messenger...) notice */
+.inapp{position:fixed;inset:0;z-index:60;display:grid;place-items:center;
+  padding:24px max(18px,env(safe-area-inset-right,0px)) 24px max(18px,env(safe-area-inset-left,0px));
+  background:radial-gradient(700px 480px at 50% 40%, #1e3170, var(--navy-deep) 75%)}
+.inapp-box{max-width:380px;width:100%;text-align:center;display:grid;gap:16px;justify-items:center;color:#fff}
+.inapp-box h2{font-family:var(--f-flourish);font-weight:400;font-size:2.4rem;margin:0;line-height:1}
+.inapp-box p{margin:0;color:#c7cee8;line-height:1.6;font-size:.95rem}
+.inapp-box .steps{background:rgba(255,255,255,.06);border:1px solid rgba(243,220,147,.4);border-radius:14px;padding:14px 16px;text-align:left;width:100%;display:grid;gap:8px;font-size:.9rem;color:#e6e9f5}
+.inapp-box .steps b{color:var(--gold-hi)}
+.inapp-box .dots{display:inline-block;padding:0 6px;border-radius:6px;background:rgba(243,220,147,.2);color:var(--gold-hi);font-weight:700;letter-spacing:.1em}
+.inapp-arrow{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));right:calc(14px + env(safe-area-inset-right,0px));color:var(--gold-hi);font-size:2rem;animation:float 1.6s ease-in-out infinite}
+.link-copy{display:flex;gap:8px;width:100%}
+.link-copy input{flex:1;min-width:0;border-radius:999px;border:1px solid rgba(243,220,147,.5);background:rgba(0,0,0,.25);color:#fff;padding:11px 14px;font:inherit;font-size:.82rem}
+.btn-ghost{background:none;border:0;color:#aab4d6;text-decoration:underline;font-size:.85rem;cursor:pointer;padding:6px}
+
 @keyframes foil{to{background-position:-250% 0}}
 @keyframes rise{to{opacity:1;transform:none}}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-8px) rotate(1deg)}}
@@ -290,6 +306,27 @@ body.pre .card > :is(header,section,footer){opacity:0;transform:translateY(24px)
 <body class="pre">
 
 <canvas id="sky" aria-hidden="true"></canvas>
+
+<!-- ============ OPEN-IN-BROWSER NOTICE (shown only inside Zalo / Messenger / Facebook...) ============ -->
+<div class="inapp" id="inapp" hidden>
+  <span class="inapp-arrow" id="inappArrow" aria-hidden="true">&#x2197;</span>
+  <div class="inapp-box">
+    <p class="kicker">You're invited</p>
+    <h2>Mở bằng trình duyệt nhé!</h2>
+    <p id="inappWhy">Ứng dụng này chặn âm thanh của thiệp. Mở bằng trình duyệt để nghe nhạc và xem đầy đủ hiệu ứng.</p>
+    <button class="open-btn" id="openExternal" type="button">Mở bằng trình duyệt</button>
+    <div class="steps" id="inappSteps">
+      <div>Nếu nút trên không chạy:</div>
+      <div>1. Bấm nút <span class="dots">•••</span> ở góc trên bên phải</div>
+      <div>2. Chọn <b id="inappLabel">“Mở bằng trình duyệt”</b></div>
+    </div>
+    <div class="link-copy">
+      <input id="inappUrl" readonly aria-label="Đường link thiệp">
+      <button class="btn" id="copyLink" type="button">Sao chép</button>
+    </div>
+    <button class="btn-ghost" id="stayHere" type="button">Vẫn xem tại đây (không có nhạc)</button>
+  </div>
+</div>
 
 <!-- ============ ENVELOPE ============ -->
 <div class="intro" id="intro">
@@ -433,6 +470,37 @@ body.pre .card > :is(header,section,footer){opacity:0;transform:translateY(24px)
 <script>
 (() => {
 "use strict";
+
+/* ---------- Zalo / Facebook / Messenger in-app browsers: send the guest to a real browser ---------- */
+(function inAppGate(){
+  const ua = navigator.userAgent || '';
+  const inApp = /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|Line\/|TikTok|musical_ly|Bytedance/i.test(ua);
+  if (!inApp) return;
+  const isAndroid = /Android/i.test(ua), isIOS = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const url = location.href.split('#')[0];
+  const noProto = url.replace(/^https?:\/\//, '');
+  const box = document.getElementById('inapp');
+  box.hidden = false;
+  document.getElementById('inappUrl').value = url;
+  if (/Zalo/i.test(ua)) document.getElementById('inappWhy').textContent = 'Trình duyệt của Zalo chặn âm thanh của thiệp. Mở bằng trình duyệt để nghe nhạc và xem đầy đủ hiệu ứng.';
+  document.getElementById('inappLabel').textContent = isIOS ? '“Mở bằng Safari” / “Mở bằng trình duyệt”' : '“Mở bằng trình duyệt” / “Mở trong Chrome”';
+  const target = isAndroid
+    ? 'intent://' + noProto + '#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end'
+    : isIOS ? 'x-safari-' + url : url;
+  const go = () => { location.href = target; };
+  document.getElementById('openExternal').addEventListener('click', go);
+  // Android: try once automatically
+  let tried = false; try { tried = sessionStorage.getItem('extTried') === '1'; sessionStorage.setItem('extTried','1'); } catch(e){}
+  if (isAndroid && !tried) setTimeout(go, 400);
+  document.getElementById('copyLink').addEventListener('click', e => {
+    const inp = document.getElementById('inappUrl'), b = e.currentTarget;
+    const done = () => { b.textContent = 'Đã chép!'; setTimeout(() => b.textContent = 'Sao chép', 1800); };
+    try { navigator.clipboard.writeText(url).then(done, () => { inp.select(); document.execCommand('copy'); done(); }); }
+    catch(err){ inp.select(); try { document.execCommand('copy'); done(); } catch(e2){} }
+  });
+  document.getElementById('stayHere').addEventListener('click', () => { box.hidden = true; });
+})();
+
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rnd = (a,b) => a + Math.random()*(b-a);
 const $ = id => document.getElementById(id);
